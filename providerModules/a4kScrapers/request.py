@@ -109,10 +109,21 @@ def redact(text):
     # debrid keys ride in provider urls (config params or resolve paths): mask them before logging
     return _redact_re.sub(lambda m: (m.group(1) or m.group(2)) + '***', str(text))
 
+class _Unreachable(Exception):
+    pass
+
+# a domain that did not answer at all is skipped for this long, then checked again: a network blip does not
+# blacklist a mirror for the rest of a long-lived process
+_UNREACHABLE_SECONDS = 60
+
 def _get_head_check(url):
     result = _head_checks.get(url, None)
     if isinstance(result, bool):
         return (url, result)
+    elif isinstance(result, float):
+        if time.time() - result < _UNREACHABLE_SECONDS:
+            raise _Unreachable()
+        return (url, None)
     elif result is not None:
         return _get_head_check(result)
 
@@ -242,6 +253,11 @@ class Request(object):
 
         try:
             response = self._request_core(request, sequental=False)
+            if response.status_code == 501 and self.exc_msg in ('Max retries exceeded', 'request timed out'):
+                # no answer (no DNS, refused, timed out): find_url moves on to the next mirror. Raised, so the
+                # database does not keep it; an HTTP error answer (a 403 wall) still counts as alive.
+                _head_checks[url] = time.time()
+                raise _Unreachable()
             if _is_cloudflare_iuam_challenge(response, allow_empty_body=True):
                 response = lambda: None
                 response.url = url
@@ -252,6 +268,8 @@ class Request(object):
                 response.url = url
                 response.status_code = 200
 
+        except _Unreachable:
+            raise
         except:
             response = lambda: None
             response.url = url
@@ -273,7 +291,10 @@ class Request(object):
         return (response.url, response.status_code)
 
     def head(self, url):
-        return database.get(self._head, 12, url)
+        try:
+            return database.get(self._head, 12, url) or (url, 500)
+        except _Unreachable:
+            return (url, 500)
 
     def find_url(self, urls):
         for url in urls:

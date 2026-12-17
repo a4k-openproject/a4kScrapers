@@ -35,19 +35,25 @@ except:
     try:
         from a4kStreaming.lib.database import database
     except:
+        # outside Kodi: an in-memory stand-in. get keeps a result for its duration (hours); cache_get and
+        # cache_insert round-trip, so a mirror order or saved headers survive for the process
         database_dict = {}
-        def alt_get_or_add(fn, *args, **kwargs):
+        database_cache = {}
+        def alt_get_or_add(fn, duration, *args, **kwargs):
             key = _hash_function(fn, *args)
 
-            if database_dict.get(key, None):
-                return database_dict[key]
+            hit = database_dict.get(key, None)
+            if hit and time.time() - hit[0] < duration * 3600:
+                return hit[1]
 
-            return database_dict.setdefault(key, fn(*args, **kwargs))
+            result = fn(*args, **kwargs)
+            database_dict[key] = (time.time(), result)
+            return result
 
         database = lambda: None
-        database.get = lambda fn, duration, *args, **kwargs: alt_get_or_add(fn, *args, **kwargs)
-        database.cache_get = lambda key: {}
-        database.cache_insert = lambda key, value: {}
+        database.get = alt_get_or_add
+        database.cache_get = lambda key: database_cache.get(key, None)
+        database.cache_insert = database_cache.__setitem__
 
 def _generate_md5(*args):
     md5_hash = hashlib.md5()
@@ -69,10 +75,13 @@ def open_file_wrapper(file, mode='r', encoding='utf-8'):
     return lambda: open(file, mode, encoding=encoding)
 
 def cache_save(key, data):
-    return database.cache_get(key, data)
+    return database.cache_insert(key, json.dumps(data))
 
 def cache_get(key):
-    return database.cache_get(key)
+    # stored as json, like urls.py's mirror order; Kodi's database answers a row with the value in it
+    result = database.cache_get(key)
+    try: return json.loads(result['value'] if isinstance(result, dict) else result)
+    except: return None
 
 # Set only by tests_runner.py: limits each provider to about one result per query, for fast tests.
 DEV_MODE = os.getenv('A4KSCRAPERS_TEST') == '1'

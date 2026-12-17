@@ -46,7 +46,7 @@ def random_digit_str(length):
 
 torrent_scrapers = {}
 for scraper in torrent_module.__all__:
-    if scraper in ['bitsearch', 'kickass', 'magnetdl', 'nyaa', 'piratebay', 'torrentio', 'torrentz2', 'yts']:
+    if scraper in ['bitsearch', 'kickass', 'nyaa', 'piratebay', 'torrentio', 'yts']:
         torrent_scrapers[scraper] = importlib.import_module('providers.a4kScrapers.en.torrent.%s' % scraper)
 
 try:

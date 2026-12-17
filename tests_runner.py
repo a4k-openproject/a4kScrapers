@@ -87,6 +87,42 @@ class TestQuickProviders(unittest.TestCase):
         self.assertEqual(redact(encoded), 'https://example.com/language%3Denglish%7Cpremiumize%3D***%7Calldebrid%3D***/stream/movie/tt0000001.json?r=1')
         self.assertEqual(redact(resolve), resolve.replace('test-key', '***'))
 
+class TestMirrorFallback(unittest.TestCase):
+    # fakes only: no network
+    def test_unreachable_mirror_moves_on(self):
+        from providerModules.a4kScrapers import request as request_module
+        down, walled, up = 'https://down.example', 'https://walled.example', 'https://up.example'
+        calls = []
+
+        class Request(request_module.Request):
+            def _request_core(self, request, sequental=None, cf_retries=3):
+                calls.append(request.url)
+                response = lambda: None
+                response.url = request.url
+                self.exc_msg, response.status_code = ('Max retries exceeded', 501) if request.url == down else ('', 200)
+                if request.url == walled:
+                    response.status_code = 403
+                return response
+
+        req = Request()
+        urls = [core.UrlParts(base=base, search='/s', default_search=None) for base in (down, up)]
+        self.assertEqual(req.find_url(urls).base, up)
+        self.assertEqual(req.find_url(urls).base, up)
+        self.assertEqual(calls.count(down), 1)  # skipped while recent
+
+        request_module._head_checks[down] -= request_module._UNREACHABLE_SECONDS + 1
+        req.find_url(urls)
+        self.assertEqual(calls.count(down), 2)  # checked again after the window
+
+        walled_urls = [core.UrlParts(base=walled, search='/s', default_search=None)]
+        self.assertEqual(req.find_url(walled_urls).base, walled)  # an HTTP error answer still counts as alive
+
+    def test_cache_round_trip(self):
+        from providerModules.a4kScrapers import utils
+        utils.cache_save('a4kScrapers.test', {'Cookie': 'a=1'})
+        self.assertEqual(utils.cache_get('a4kScrapers.test'), {'Cookie': 'a=1'})
+        self.assertIsNone(utils.cache_get('a4kScrapers.missing'))
+
 if os.getenv('A4KSCRAPERS_TEST_TOTAL') == '1':
     def log_results(self):
         for title in total_results.keys():
