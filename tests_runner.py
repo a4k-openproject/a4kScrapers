@@ -123,6 +123,60 @@ class TestMirrorFallback(unittest.TestCase):
         self.assertEqual(utils.cache_get('a4kScrapers.test'), {'Cookie': 'a=1'})
         self.assertIsNone(utils.cache_get('a4kScrapers.missing'))
 
+class TestBrowserFetch(unittest.TestCase):
+    # fakes only: no network
+    def setUp(self):
+        from providerModules.a4kScrapers import request as request_module
+        self.request_module = request_module
+        self.addCleanup(request_module.set_browser_fetch, None)
+
+    def _request(self, status_code, text):
+        request_module = self.request_module
+
+        class Request(request_module.Request):
+            def _request_core(self, request, sequental=None, cf_retries=3):
+                response = request_module.requests.models.Response()
+                response.status_code, response._content, response.url = status_code, text.encode('utf-8'), request.url
+                self.exc_msg = 'response status code %s' % status_code if status_code >= 400 else ''
+                return response
+
+        req = Request()
+        req.skip_head = True
+        return req
+
+    def test_browser_check_page_goes_to_the_browser(self):
+        calls = []
+        def fetch(url, headers, timeout):
+            calls.append((url, timeout))
+            return (200, '<html>rows</html>', url)
+        self.request_module.set_browser_fetch(fetch)
+        req = self._request(403, '<title>Just a moment...</title>')
+        response = req.get('https://walled.example/search/x/')
+        self.assertEqual((response.status_code, response.text, req.exc_msg), (200, '<html>rows</html>', ''))
+        self.assertEqual(calls, [('https://walled.example/search/x/', 15)])
+
+    def test_plain_page_and_still_a_check_keep_the_first_answer(self):
+        calls = []
+        self.request_module.set_browser_fetch(lambda url, headers, timeout: calls.append(url) or (403, 'Just a moment...', url))
+        self.assertEqual(self._request(200, 'rows').get('https://open.example/s').text, 'rows')
+        self.assertEqual(calls, [])  # no check, no browser
+        self.assertEqual(self._request(403, 'Just a moment...').get('https://walled.example/s').status_code, 403)
+        self.assertEqual(len(calls), 1)  # the browser could not pass it either
+
+    def test_browser_check_provider_skipped_without_a_fetch(self):
+        leet = torrent_scrapers['leet'].sources
+        self.assertTrue(leet.browser_check)
+        calls = []
+        def no_network(_self, url, *args, **kwargs):
+            calls.append(url)  # recorded, not raised: the search swallows provider errors
+        original = (self.request_module.Request.get, self.request_module.Request.head)
+        self.request_module.Request.get = self.request_module.Request.head = no_network
+        try:
+            self.assertEqual(leet().movie('Inception', '2010', 'tt1375666'), [])
+        finally:
+            self.request_module.Request.get, self.request_module.Request.head = original
+        self.assertEqual(calls, [])
+
 if os.getenv('A4KSCRAPERS_TEST_TOTAL') == '1':
     def log_results(self):
         for title in total_results.keys():

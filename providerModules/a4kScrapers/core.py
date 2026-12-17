@@ -5,7 +5,7 @@ import json
 import requests
 
 from string import capwords
-from .request import threading, Request, redact
+from .request import threading, Request, redact, browser_fetch_available
 from . import source_utils
 from .source_utils import tools
 from .utils import beautifulSoup, encode, decode, now, time, clock_time_ms, safe_list_get, get_caller_name, replace_text_with_int, b32toHex, database
@@ -173,11 +173,20 @@ class DefaultSources(object):
 
         return url_tests
 
+    def _needs_browser(self):
+        # a site behind a browser check: searched only when the host set a browser fetch (request.set_browser_fetch)
+        if getattr(self, 'browser_check', False) and not browser_fetch_available():
+            tools.log('a4kScrapers.%s.%s: needs a browser fetch, skipped' % (self.query_type, self._caller_name), 'notice')
+            return True
+        return False
+
     def is_movie_query(self):
         return self.query_type == 'movie'
 
     def movie(self, title, year, imdb_id=None, auto_query=True, **kwargs):
         self.query_type = 'movie'
+        if self._needs_browser():
+            return []
         return self._get_scraper(title) \
                    .movie_query(title,
                                 year,
@@ -188,6 +197,8 @@ class DefaultSources(object):
 
     def episode(self, simple_info, all_info, auto_query=True, query_seasons=True, query_show_packs=True, **kwargs):
         self.query_type = 'episode'
+        if self._needs_browser():
+            return []
         return self._get_scraper(simple_info['show_title']) \
                    .episode_query(simple_info,
                                   caller_name=self._caller_name,
@@ -431,7 +442,7 @@ class CoreScraper(object):
         if self._url is not None:
             return self._url
 
-        if self.caller_name in ['anirena', 'btdig', 'bt4g', 'btscene', 'glo', 'eztv', 'lime', 'rutor', 'torrentapi', 'showrss', 'scenerls', 'piratebay', 'mediafusion', 'torrentio', 'torrentioelf', 'knaben']:
+        if self.caller_name in ['anirena', 'btdig', 'bt4g', 'btscene', 'glo', 'eztv', 'lime', 'rutor', 'torrentapi', 'showrss', 'scenerls', 'piratebay', 'magnetdl', 'mediafusion', 'torrentio', 'torrentioelf', 'knaben']:
             self._request.skip_head = True
 
         return self._request.find_url(self._urls)

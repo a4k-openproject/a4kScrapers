@@ -5,7 +5,7 @@ import warnings
 import time
 from .source_utils import tools
 from .urls import trackers, hosters, get_urls
-from .request import redact
+from .request import redact, browser_fetch_available
 
 _scraper_sources_dict = {}
 total_results = {}
@@ -20,6 +20,10 @@ def _assert_result(test, scraper_module, scraper_sources, scraper, torrent_list)
 
     if scraper not in trackers or scraper in ['btdb', 'torrentgalaxy'] and results_count == 0:
         tools.log('%s is disabled' % scraper, 'notice')
+        return
+
+    if getattr(scraper_module.sources, 'browser_check', False) and not browser_fetch_available():
+        test.assertEqual(results_count, 0, '%s searched without a browser fetch' % scraper)
         return
 
     expected_count = 1

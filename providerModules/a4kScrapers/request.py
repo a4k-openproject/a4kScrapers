@@ -98,6 +98,49 @@ def _is_cloudflare_iuam_challenge(resp, allow_empty_body=False):
 
     return False
 
+_browser_fetch = None
+
+def set_browser_fetch(fn):
+    """Lets a host that can run a real browser open pages behind a browser check (Cloudflare).
+
+    fn(url, headers, timeout) -> (status_code, text, final_url), or None when it cannot. It is called from
+    provider threads, so it must block for at most `timeout` seconds and be safe to call concurrently.
+    It is only called after a GET answers with a browser check the built-in client cannot pass; a page
+    that is still a check counts as None. Set once per process; set_browser_fetch(None) turns it off.
+    Providers marked `browser_check = True` return nothing while no fetch is set.
+    """
+    global _browser_fetch
+    _browser_fetch = fn
+
+def browser_fetch_available():
+    return _browser_fetch is not None
+
+_BROWSER_FETCH_TIMEOUT = 15
+
+def _is_browser_check(status_code, text):
+    return status_code in (403, 429, 503) and any(m in (text or '') for m in ('Just a moment...', '_cf_chl_opt', 'cf-turnstile', 'challenge-platform'))
+
+def _fetch_in_browser(url, headers):
+    fn = _browser_fetch
+    if fn is None:
+        return None
+    try:
+        result = fn(url, headers, _BROWSER_FETCH_TIMEOUT)
+    except Exception:
+        tools.log('browser fetch failed: %s' % redact(url), 'notice')
+        return None
+    if not result:
+        return None
+    (status_code, text, final_url) = result
+    if status_code >= 400 or _is_browser_check(status_code, text):
+        return None
+    response = requests.models.Response()
+    response.status_code = status_code
+    response._content = (text or '').encode('utf-8')
+    response.encoding = 'utf-8'
+    response.url = final_url or url
+    return response
+
 def _get_domain(url): 
     parsed_url = urlparse(url)
     scheme = parsed_url.scheme if parsed_url.scheme != '' else 'https'
@@ -336,7 +379,14 @@ class Request(object):
         request = lambda x: _get(self._cfscrape, url, headers, self._timeout, allow_redirects, x)
         request.url = url
 
-        return self._request_core(request)
+        response = self._request_core(request)
+        if _browser_fetch is not None and (self.exc_msg == 'failed Cloudflare protection' or _is_browser_check(response.status_code, getattr(response, 'text', ''))):
+            # the built-in client cannot pass the page's browser check: let the host's browser open it
+            browser_response = _fetch_in_browser(url, headers)
+            if browser_response is not None:
+                self.exc_msg = ''
+                return browser_response
+        return response
 
     def post(self, url, data, headers={}):
         tools.log('POST: %s' % redact(url), 'debug')
