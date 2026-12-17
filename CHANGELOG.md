@@ -1,3 +1,7 @@
+* [v2.101.0](https://github.com/a4k-openproject/a4kScrapers/releases/tag/a4kScrapers-2.101.0):
+  * Add request.set_browser_fetch(fn): a host with a real browser can open pages behind a browser check
+  * Bring back leet and magnetdl, searched only when a browser fetch is set
+
 * [v2.100.1](https://github.com/a4k-openproject/a4kScrapers/releases/tag/a4kScrapers-2.100.1):
   * Skip mirrors that do not answer at all (no DNS, refused, timed out) and try the next one
   * Outside Kodi, keep cached mirror order and request headers for the run
