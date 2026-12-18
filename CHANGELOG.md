@@ -1,3 +1,6 @@
+* [v2.101.1](https://github.com/a4k-openproject/a4kScrapers/releases/tag/a4kScrapers-2.101.1):
+  * Read magnet links whose & is escaped as &amp; (pages returned as rendered HTML)
+
 * [v2.101.0](https://github.com/a4k-openproject/a4kScrapers/releases/tag/a4kScrapers-2.101.0):
   * Add request.set_browser_fetch(fn): a host with a real browser can open pages behind a browser check
   * Bring back leet and magnetdl, searched only when a browser fetch is set
