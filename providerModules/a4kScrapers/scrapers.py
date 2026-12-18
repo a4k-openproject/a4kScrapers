@@ -64,6 +64,7 @@ class GenericTorrentScraper(object):
             matches = safe_list_get(re.findall(r'href=\/([0-9a-zA-Z]*)>(.*?)<', row), 0, [])
             magnet_links = build_magnet(matches)
         else:
+            row = row.replace('&amp;', '&')  # an href as rendered HTML (e.g. from a browser fetch) escapes &
             magnet_links = re.findall(r'(magnet:\?.*?&dn=.*?)[&"]', row)
             if len(magnet_links) == 0: # lime
                 matches = safe_list_get(re.findall(r'\/([0-9a-zA-Z]*).torrent\?title=(.*?)"', row), 0, [])

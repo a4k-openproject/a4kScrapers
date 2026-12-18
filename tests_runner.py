@@ -177,6 +177,14 @@ class TestBrowserFetch(unittest.TestCase):
             self.request_module.Request.get, self.request_module.Request.head = original
         self.assertEqual(calls, [])
 
+class TestMagnetParsing(unittest.TestCase):
+    def test_escaped_ampersands(self):
+        from providerModules.a4kScrapers.scrapers import GenericTorrentScraper
+        magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Movie.2010.1080p&tr=udp'
+        for href in (magnet, magnet.replace('&', '&amp;')):
+            row = '<tr><a href="%s">x</a></tr>' % href
+            self.assertEqual(GenericTorrentScraper('movie').parse_magnet(row), magnet.rsplit('&tr', 1)[0])
+
 if os.getenv('A4KSCRAPERS_TEST_TOTAL') == '1':
     def log_results(self):
         for title in total_results.keys():
